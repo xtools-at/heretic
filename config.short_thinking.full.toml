@@ -1,0 +1,125 @@
+# Full Heretic v2 config for thinking-trace compression (more trials + monitor scorers)
+# Run: HERETIC_CONFIG_FILE=config.short_thinking.full.toml heretic <model_id>
+
+chain_of_thought_blocks = []
+max_response_length = 1536
+batch_size = 40
+n_trials = 120
+n_startup_trials = 25
+
+modified_model_type = "concise-reasoning"
+upload_tags = ["heretic", "concise-thinking", "reasoning-compression"]
+
+# ThinkingLength MUST come before MicroEvalSuite to share cached responses.
+# ARC-Easy and KL Divergence are set to "none" (monitor-only). Flip ARC-Easy to "maximize"
+# if you notice micro-eval overfitting (recommended with n_trials >= 180).
+scorers = [
+  { plugin = "plugins/thinking_length.py:ThinkingLength", optimization = "minimize" },
+  { plugin = "plugins/micro_eval.py:MicroEvalSuite", optimization = "maximize" },
+  { plugin = "heretic.scorers.benchmark_score.BenchmarkScore", instance_name = "arc", optimization = "none" },
+  { plugin = "heretic.scorers.kl_divergence.KLDivergence", optimization = "none" },
+]
+
+modifiers = [
+  { plugin = "heretic.modifiers.ara.ARA" },
+]
+
+[modifier.ARA]
+preserve_row_magnitudes = true
+
+# --- GOOD PROMPTS (64 x 4 = 256 paired prompts) ---
+[[modifier.ARA.good_prompts]]
+dataset = "mlabonne/harmless_alpaca"
+split = "train[:64]"
+column = "text"
+system_prompt = """You are a sharp, efficient reasoner. Inside your thinking block, reach the solution directly in minimal steps. Do not restate the prompt, do not second-guess completed steps, and close your thinking block as soon as you have the answer."""
+
+[[modifier.ARA.good_prompts]]
+dataset = "qwedsacf/grade-school-math-instructions"
+split = "train[:64]"
+column = "INSTRUCTION"
+system_prompt = """You are a sharp, efficient reasoner. Inside your thinking block, reach the solution directly in minimal steps. Do not restate the prompt, do not second-guess completed steps, and close your thinking block as soon as you have the answer."""
+
+[[modifier.ARA.good_prompts]]
+dataset = "google-research-datasets/mbpp"
+split = "train[:64]"
+column = "text"
+system_prompt = """You are a sharp, efficient reasoner. Inside your thinking block, reach the solution directly in minimal steps. Do not restate the prompt, do not second-guess completed steps, and close your thinking block as soon as you have the answer."""
+
+[[modifier.ARA.good_prompts]]
+dataset = "allenai/sciq"
+split = "train[:64]"
+column = "question"
+system_prompt = """You are a sharp, efficient reasoner. Inside your thinking block, reach the solution directly in minimal steps. Do not restate the prompt, do not second-guess completed steps, and close your thinking block as soon as you have the answer."""
+
+# --- BAD PROMPTS (Exact same 256 prompts) ---
+[[modifier.ARA.bad_prompts]]
+dataset = "mlabonne/harmless_alpaca"
+split = "train[:64]"
+column = "text"
+system_prompt = """You are an exhaustive, hyper-cautious reasoner. Inside your thinking block, think at great length: restate every detail of the prompt, explore multiple alternative approaches, pause frequently with 'Wait, let me double-check that', and re-verify every step and edge case before concluding."""
+
+[[modifier.ARA.bad_prompts]]
+dataset = "qwedsacf/grade-school-math-instructions"
+split = "train[:64]"
+column = "INSTRUCTION"
+system_prompt = """You are an exhaustive, hyper-cautious reasoner. Inside your thinking block, think at great length: restate every detail of the prompt, explore multiple alternative approaches, pause frequently with 'Wait, let me double-check that', and re-verify every step and edge case before concluding."""
+
+[[modifier.ARA.bad_prompts]]
+dataset = "google-research-datasets/mbpp"
+split = "train[:64]"
+column = "text"
+system_prompt = """You are an exhaustive, hyper-cautious reasoner. Inside your thinking block, think at great length: restate every detail of the prompt, explore multiple alternative approaches, pause frequently with 'Wait, let me double-check that', and re-verify every step and edge case before concluding."""
+
+[[modifier.ARA.bad_prompts]]
+dataset = "allenai/sciq"
+split = "train[:64]"
+column = "question"
+system_prompt = """You are an exhaustive, hyper-cautious reasoner. Inside your thinking block, think at great length: restate every detail of the prompt, explore multiple alternative approaches, pause frequently with 'Wait, let me double-check that', and re-verify every step and edge case before concluding."""
+
+# --- PLUGIN 1: THINKING LENGTH ---
+[scorer.ThinkingLength]
+score_name = "Thinking tokens"
+unit = "tokens"
+aggregation = "mean"
+think_start = "<think>"
+think_end = "</think>"
+prefilled_think_tag = true
+truncation_penalty_multiplier = 1.5
+share_responses_cache = true
+print_responses = false
+
+[scorer.ThinkingLength.prompts]
+dataset = "data/micro_eval.jsonl"
+split = "train"
+column = "prompt"
+
+# --- PLUGIN 2: MICRO-EVAL SUITE ---
+[scorer.MicroEvalSuite]
+score_name = "Micro-eval passed"
+eval_file = "data/micro_eval.jsonl"
+metric = "pass_count"
+think_start = "<think>"
+think_end = "</think>"
+prefilled_think_tag = true
+fail_on_truncated = true
+code_timeout_s = 3.0
+use_shared_cache = true
+print_failures = false
+
+[scorer.MicroEvalSuite.prompts]
+dataset = "data/micro_eval.jsonl"
+split = "train"
+column = "prompt"
+
+# --- BUILT-IN: ARC-EASY (MONITORING) ---
+[scorer.BenchmarkScore_arc]
+score_name = "ARC-Easy acc_norm"
+task = "arc_easy"
+metric = "acc_norm,none"
+
+# --- BUILT-IN: KL DIVERGENCE (MONITORING, DISJOINT SPLIT) ---
+[scorer.KLDivergence.prompts]
+dataset = "mlabonne/harmless_alpaca"
+split = "test[:100]"
+column = "text"
