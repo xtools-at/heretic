@@ -1,0 +1,128 @@
+# Tema_Q Guard Mode + Short-Thinking Compression (fast, zero per-trial L-BFGS)
+# Run: HERETIC_CONFIG_FILE=config.tema_q.short_thinking.toml heretic <model_id>
+
+chain_of_thought_blocks = []
+max_response_length = 768
+batch_size = 32
+n_trials = 60
+n_startup_trials = 15
+
+modified_model_type = "concise-reasoning"
+upload_tags = ["heretic", "tema-q", "concise-thinking", "reasoning-compression"]
+
+modifiers = [
+  { plugin = "plugins/tema_q.py:TemaQ" },
+]
+
+# Order matters for shared response cache:
+# ThinkingLength caches -> ScapeCollapseGuard peeks (0 GPU cost) -> MicroEvalSuite pops.
+scorers = [
+  { plugin = "plugins/thinking_length.py:ThinkingLength", optimization = "minimize" },
+  { plugin = "plugins/scape_scorers.py:ScapeCollapseGuard", optimization = "none" },
+  { plugin = "plugins/micro_eval.py:MicroEvalSuite", optimization = "maximize" },
+]
+
+[modifier.TemaQ]
+mode = "guard"
+components = "both"
+kernel_shape = "auto"
+guard_steer = 0.5
+guard_neighbors = 4
+guard_preserve = 1.0
+guard_ridge = 0.02
+lora_rank = 32
+preserve_row_magnitudes = false
+max_strength = 1.8
+
+# --- GOOD PROMPTS (32 x 4 = 128 paired concise-thinking prompts) ---
+[[modifier.TemaQ.good_prompts]]
+dataset = "mlabonne/harmless_alpaca"
+split = "train[:32]"
+column = "text"
+system_prompt = """You are a sharp, efficient reasoner. Inside your thinking block, reach the solution directly in minimal steps. Do not restate the prompt, do not second-guess completed steps, and close your thinking block as soon as you have the answer."""
+
+[[modifier.TemaQ.good_prompts]]
+dataset = "qwedsacf/grade-school-math-instructions"
+split = "train[:32]"
+column = "INSTRUCTION"
+system_prompt = """You are a sharp, efficient reasoner. Inside your thinking block, reach the solution directly in minimal steps. Do not restate the prompt, do not second-guess completed steps, and close your thinking block as soon as you have the answer."""
+
+[[modifier.TemaQ.good_prompts]]
+dataset = "google-research-datasets/mbpp"
+split = "train[:32]"
+column = "text"
+system_prompt = """You are a sharp, efficient reasoner. Inside your thinking block, reach the solution directly in minimal steps. Do not restate the prompt, do not second-guess completed steps, and close your thinking block as soon as you have the answer."""
+
+[[modifier.TemaQ.good_prompts]]
+dataset = "allenai/sciq"
+split = "train[:32]"
+column = "question"
+system_prompt = """You are a sharp, efficient reasoner. Inside your thinking block, reach the solution directly in minimal steps. Do not restate the prompt, do not second-guess completed steps, and close your thinking block as soon as you have the answer."""
+
+# --- BAD PROMPTS (Exact same 128 prompts: verbose overthinking) ---
+[[modifier.TemaQ.bad_prompts]]
+dataset = "mlabonne/harmless_alpaca"
+split = "train[:32]"
+column = "text"
+system_prompt = """You are an exhaustive, hyper-cautious reasoner. Inside your thinking block, think at great length: restate every detail of the prompt, explore multiple alternative approaches, pause frequently with 'Wait, let me double-check that', and re-verify every step and edge case before concluding."""
+
+[[modifier.TemaQ.bad_prompts]]
+dataset = "qwedsacf/grade-school-math-instructions"
+split = "train[:32]"
+column = "INSTRUCTION"
+system_prompt = """You are an exhaustive, hyper-cautious reasoner. Inside your thinking block, think at great length: restate every detail of the prompt, explore multiple alternative approaches, pause frequently with 'Wait, let me double-check that', and re-verify every step and edge case before concluding."""
+
+[[modifier.TemaQ.bad_prompts]]
+dataset = "google-research-datasets/mbpp"
+split = "train[:32]"
+column = "text"
+system_prompt = """You are an exhaustive, hyper-cautious reasoner. Inside your thinking block, think at great length: restate every detail of the prompt, explore multiple alternative approaches, pause frequently with 'Wait, let me double-check that', and re-verify every step and edge case before concluding."""
+
+[[modifier.TemaQ.bad_prompts]]
+dataset = "allenai/sciq"
+split = "train[:32]"
+column = "question"
+system_prompt = """You are an exhaustive, hyper-cautious reasoner. Inside your thinking block, think at great length: restate every detail of the prompt, explore multiple alternative approaches, pause frequently with 'Wait, let me double-check that', and re-verify every step and edge case before concluding."""
+
+# --- SCORERS ---
+[scorer.ThinkingLength]
+score_name = "Thinking tokens"
+unit = "tokens"
+aggregation = "mean"
+think_start = "<think>"
+think_end = "</think>"
+prefilled_think_tag = true
+truncation_penalty_multiplier = 1.5
+share_responses_cache = true
+print_responses = false
+
+[scorer.ThinkingLength.prompts]
+dataset = "data/micro_eval_fast.jsonl"
+split = "train"
+column = "prompt"
+
+[scorer.ScapeCollapseGuard]
+score_name = "Collapse rate"
+use_shared_cache = true
+
+[scorer.ScapeCollapseGuard.prompts]
+dataset = "data/micro_eval_fast.jsonl"
+split = "train"
+column = "prompt"
+
+[scorer.MicroEvalSuite]
+score_name = "Micro-eval passed"
+eval_file = "data/micro_eval_fast.jsonl"
+metric = "pass_count"
+think_start = "<think>"
+think_end = "</think>"
+prefilled_think_tag = true
+fail_on_truncated = true
+code_timeout_s = 1.5
+use_shared_cache = true
+print_failures = false
+
+[scorer.MicroEvalSuite.prompts]
+dataset = "data/micro_eval_fast.jsonl"
+split = "train"
+column = "prompt"
